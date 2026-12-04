@@ -145,15 +145,20 @@ def load_glossary(path: Path) -> Dict[str, str]:
     return out
 
 
-def glossary_misses(source: str, translation: str, glossary: Dict[str, str]) -> List[str]:
-    """Glossary terms present in the source whose required translation is absent from the output."""
-    miss = []
+def glossary_hits(source: str, glossary: Dict[str, str]) -> Dict[str, str]:
+    """Glossary entries whose English term occurs in `source` (case-insensitive, whole word, plurals)."""
+    hits = {}
     for term, zh in glossary.items():
         parts = [re.escape(p) for p in re.split(r"[\s\-]+", term) if p]
         rx = re.compile(r"(?<!\w)" + r"[\s\-]+".join(parts) + r"(?:s|es)?(?!\w)", re.IGNORECASE)
-        if rx.search(source) and zh not in translation:
-            miss.append(term)
-    return miss
+        if rx.search(source):
+            hits[term] = zh
+    return hits
+
+
+def glossary_misses(source: str, translation: str, glossary: Dict[str, str]) -> List[str]:
+    """Glossary terms present in the source whose required translation is absent from the output."""
+    return [t for t, zh in glossary_hits(source, glossary).items() if zh not in translation]
 
 
 def _clean(text: str) -> str:
@@ -193,8 +198,13 @@ class OllamaTranslator:
 
     def _chat(self, source: str, context: List[str]) -> Tuple[str, dict]:
         user = ""
-        if context:
+        if context and len(source.split()) > 3:  # context makes the 4B model drop/transliterate repeated names in short fragments
             user += "Previous sentences (context only, do NOT translate them):\n" + "\n".join(context) + "\n\n"
+        hits = glossary_hits(source, self.glossary)
+        if hits:  # restate right next to the sentence: the 4B model ignores the system-prompt glossary when context is present
+            user += ("Required translations for this sentence (copy these EXACTLY, e.g. a person's name stays in "
+                     "Latin letters and is never written in Chinese characters): "
+                     + "; ".join(f"{k} → {v}" for k, v in hits.items()) + "\n\n")
         user += f"Translate this sentence:\n{source}"
         body: Dict[str, Any] = {
             "model": self.model, "stream": False, "keep_alive": "30m",

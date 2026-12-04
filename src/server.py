@@ -40,6 +40,7 @@ from src.translate import (OllamaTranslator, TranslationError, TranslationPipeli
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 Event = Dict[str, Any]
+HISTORY_N = 50               # translated lines kept for new browser tabs
 MAX_PARTIAL_CHARS = 600      # the page shows 2 lines; never push a whole 5-minute turn to the browser
 
 
@@ -53,10 +54,12 @@ class Hub:
 
     def publish(self, ev: Event) -> None:
         t = ev["type"]
-        if t == "partial" or t == "final":
+        if t == "partial":
             self.state["partial"] = ev["text"]
+        elif t == "final":
+            self.state["partial"] = ""
         elif t == "translation":
-            self.state["translations"] = (self.state["translations"] + [ev["text"]])[-3:]
+            self.state["translations"] = (self.state["translations"] + [ev])[-HISTORY_N:]
         elif t == "status":
             self.state["status"][ev["component"]] = {"state": ev["state"], "detail": ev.get("detail", "")}
         msg = json.dumps(ev, ensure_ascii=False)
@@ -124,7 +127,8 @@ def stt_to_hub(ev: Event) -> None:
 def translation_to_hub(ev: Event) -> None:
     t = ev.get("type")
     if t == "translation":
-        hub.publish({"type": "translation", "text": ev["text"], "source": ev["source"], "latency_s": ev["latency_s"]})
+        hub.publish({"type": "translation", "ts": time.strftime("%H:%M:%S"), "text": ev["text"],
+                     "source": ev["source"], "latency_s": ev["latency_s"]})
         if ev.get("glossary_misses"):
             print(f"glossary miss: {', '.join(ev['glossary_misses'])}  <- {ev['source']}", flush=True)
     elif t == "translation_error":

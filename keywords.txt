@@ -41,6 +41,9 @@ theta
 speed
 spike
 spikesorting
+Shijie
+Loren
+Frank
 -Fernández-Ruiz
 -McGregor Harvey Lopes-dos-Santos
 -Wikipedia Kjell Wijnen

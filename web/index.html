@@ -5,20 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Live captions</title>
 <style>
-  :root { --fs: 40px; --bg: #000; --src: #f2f2f2; --tr: #ffd84d; --dim: #8a8a8a; }
+  :root { --fs: 40px; --bg: #000; --src: #fff; --tr: #fff; --dim: #8a8a8a; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden;
                font-family: -apple-system, "Helvetica Neue", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
-  #bar { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center;
-         gap: calc(var(--fs) * .3); padding: calc(var(--fs) * .3) calc(var(--fs) * .6); }
-  /* Each row is exactly 2 lines tall; content is anchored to the bottom, so the newest words stay visible
-     and older lines scroll off the top. */
-  .row { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
-         height: calc(var(--fs) * 1.3 * 2); line-height: 1.3; font-size: var(--fs); font-weight: 600;
-         overflow-wrap: anywhere; }
-  #src { color: var(--src); }
-  #tr  { color: var(--tr); }
-  #src.partial { opacity: .75; }
+  #bar { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end;
+         gap: calc(var(--fs) * .6); padding: calc(var(--fs) * .3) calc(var(--fs) * .6); }
+  /* Same layout as the terminal: time, EN line, ZH line (bold). Newest at the bottom; older lines scroll up. */
+  #bar { justify-content: flex-end; overflow: hidden; }
+  .entry { display: grid; grid-template-columns: auto auto 1fr; column-gap: .5em; align-items: baseline;
+           line-height: 1.3; font-size: var(--fs); overflow-wrap: anywhere; color: var(--src); }
+  .entry .ts { color: var(--dim); font-size: .6em; font-variant-numeric: tabular-nums; }
+  .entry .lang { color: var(--dim); font-size: .6em; }
+  .entry .zh { font-weight: 600; }
+  /* live line: what is being spoken right now (dim, like the terminal); 2 lines max, newest words visible */
+  #live { color: var(--dim); line-height: 1.3; font-size: var(--fs); height: calc(var(--fs) * 1.3 * 2);
+          display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; overflow-wrap: anywhere; flex: none; }
+  .entry .en { opacity: .85; }
   #ctl { position: fixed; right: 8px; top: 6px; display: flex; align-items: center; gap: 6px;
          opacity: .25; transition: opacity .2s; font-size: 14px; color: var(--dim); user-select: none; }
   #ctl:hover { opacity: 1; }
@@ -32,8 +35,7 @@
 </head>
 <body>
 <div id="bar">
-  <div id="src" class="row"><span id="srctext"></span></div>
-  <div id="tr" class="row"><span id="trtext"></span></div>
+  <div id="live"><span id="livetext"></span></div>
 </div>
 <div id="ctl">
   <span id="stat"></span>
@@ -44,32 +46,42 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const srcEl = $("src"), srcText = $("srctext"), trText = $("trtext");
+  const bar = $("bar"), live = $("live"), liveText = $("livetext");
   const dot = $("dot"), stat = $("stat");
 
   // ---- font size (persisted; localStorage may be unavailable, so always wrapped) ----
   let fs = 40;
   try { fs = parseInt(localStorage.getItem("fs") || "40", 10) || 40; } catch (e) {}
+  function applyFs() { document.documentElement.style.setProperty("--fs", fs + "px"); }
   function setFs(v) {
-    fs = Math.max(16, Math.min(120, v));
-    document.documentElement.style.setProperty("--fs", fs + "px");
+    fs = Math.max(8, Math.min(120, v));
+    applyFs();
     try { localStorage.setItem("fs", String(fs)); } catch (e) {}
   }
   setFs(fs);
-  $("bigger").onclick = () => setFs(fs + 4);
-  $("smaller").onclick = () => setFs(fs - 4);
+  addEventListener("resize", applyFs);
+  $("bigger").onclick = () => setFs(fs + (fs < 24 ? 2 : 4));
+  $("smaller").onclick = () => setFs(fs - (fs <= 24 ? 2 : 4));
   addEventListener("keydown", e => {
-    if (e.key === "+" || e.key === "=") setFs(fs + 4);
-    if (e.key === "-" || e.key === "_") setFs(fs - 4);
+    if (e.key === "+" || e.key === "=") setFs(fs + (fs < 24 ? 2 : 4));
+    if (e.key === "-" || e.key === "_") setFs(fs - (fs <= 24 ? 2 : 4));
   });
 
   // ---- state ----
-  let translations = [];        // recent translated sentences (newest last)
   let status = {};              // component -> {state, detail}
   let wsUp = false;
+  const MAX_ENTRIES = 50;
 
-  function renderTr() { trText.textContent = translations.join(" "); }
-  function setSrc(text, partial) { srcText.textContent = text; srcEl.classList.toggle("partial", partial); }
+  function addEntry(ev) {
+    const el = document.createElement("div");
+    el.className = "entry";
+    const span = (cls, text) => { const x = document.createElement("span"); x.className = cls; x.textContent = text; return x; };
+    // 3 grid columns (time | language | text) so EN and ZH line up; the ZH row leaves the time cell empty
+    el.append(span("ts", ev.ts || ""), span("lang", "EN"), span("en", ev.source || ""),
+              span("ts", ""), span("lang", "ZH"), span("zh", ev.text || ""));
+    bar.insertBefore(el, live);
+    while (bar.children.length > MAX_ENTRIES + 1) bar.firstElementChild.remove();
+  }
 
   function renderStatus() {
     let cls = "ok", msg = "";
@@ -90,12 +102,12 @@
   function handle(ev) {
     switch (ev.type) {
       case "snapshot":
-        translations = ev.translations || []; status = ev.status || {};
-        setSrc(ev.partial || "", false); renderTr(); break;
-      case "partial": setSrc(ev.text, true); break;
-      case "final": setSrc(ev.text, false); break;
-      case "translation":
-        translations.push(ev.text); translations = translations.slice(-3); renderTr(); break;
+        status = ev.status || {};
+        bar.replaceChildren(live); (ev.translations || []).forEach(addEntry);
+        liveText.textContent = ev.partial || ""; break;
+      case "partial": liveText.textContent = ev.text; break;
+      case "final": liveText.textContent = ""; break;
+      case "translation": addEntry(ev); break;
       case "status": status[ev.component] = { state: ev.state, detail: ev.detail }; break;
     }
     renderStatus();
