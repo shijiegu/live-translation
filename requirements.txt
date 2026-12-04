@@ -1,0 +1,12 @@
+# STT websocket client (SPEC section 6). Cartesia SDK intentionally not used: we speak the documented wire format directly.
+websockets>=14
+# Mic capture / deck parsing / server (SPEC section 6) - used from Task 1 onward
+sounddevice
+python-pptx
+fastapi
+uvicorn
+# Config loading (implied by "config.yaml + .env" in SPEC section 6)
+pyyaml
+python-dotenv
+# Translation LLM (Task 4) - provider/model still OPEN, add when confirmed:
+# anthropic

@@ -1,0 +1,23 @@
+# Non-secret settings. Secrets go in .env.
+source_lang: en          # spoken language (ink-2 supports: en, fr, hi, ja, es)
+target_lang: zh-Hans  # translation target (Mandarin, Simplified) - handled by the LLM, not STT
+pptx_path: "/Users/shijiegu/Documents/Talks/Exit_Seminar.pptx"            # path to the lecture deck, e.g. ~/Documents/lecture.pptx
+keywords_path: keywords.txt   # your own extra terms, one per line (optional); see src/keyterms.py docstring
+mic_device: null         # sounddevice index or name substring; null = system default
+
+stt:
+  model: ink-2           # ink-2 (stable) or ink-preview (44 languages, 500 keyterms, mid-stream keyterm changes)
+  encoding: pcm_s16le
+  sample_rate: 16000
+
+translate:
+  provider: ollama                    # local model via Ollama (decision 2026-12-01)
+  base_url: http://localhost:11434
+  model: qwen3.5:4b                   # measured p50 0.33 s/sentence (bench 2026-12-01); compare others with `python -m src.translate --bench <models>`
+  glossary_path: glossary.txt         # term = 译文 lines (see file header); edit freely
+  think: false                        # thinking models must not "think" in a live-caption path
+  max_words_per_chunk: 35             # cut run-on sentences at a comma after this many words
+
+server:
+  host: 127.0.0.1                     # localhost only: captions are not exposed to the network
+  port: 8765

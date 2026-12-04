@@ -1,0 +1,53 @@
+# Extra keyterms, one per line, spelled exactly as you want them in the transcript.
+# Blank lines and lines starting with # are ignored. These are always included first.
+# A line starting with "-" removes that term from the deck-derived list.
+# Examples (delete these):
+change-of-mind
+change-of-minds
+COM
+suspension
+maze
+hippocampus
+hippocampal
+spin
+tetrode
+probe
+counterfactual
+recording
+thermal
+imaging
+calcium
+camera
+hertz
+Hz
+RISCV
+cortex
+entorhinal cortex
+MEC
+entorhinal
+CA3
+dorsal
+CA1
+Lewis
+Klein
+Julio
+Eliot
+Molly
+wire
+amplitude
+spectrogram
+frequency
+theta
+speed
+spike
+spikesorting
+-Fernández-Ruiz
+-McGregor Harvey Lopes-dos-Santos
+-Wikipedia Kjell Wijnen
+-Flickr Basis Research Institute
+-McGregor Harvey Lopes-dos-Santos
+-Caden Schmookler
+-Johnson
+-Loehrer
+-Benegas
+-Morales-Rodriguez

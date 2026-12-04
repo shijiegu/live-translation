@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live captions</title>
+<style>
+  :root { --fs: 40px; --bg: #000; --src: #f2f2f2; --tr: #ffd84d; --dim: #8a8a8a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden;
+               font-family: -apple-system, "Helvetica Neue", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  #bar { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center;
+         gap: calc(var(--fs) * .3); padding: calc(var(--fs) * .3) calc(var(--fs) * .6); }
+  /* Each row is exactly 2 lines tall; content is anchored to the bottom, so the newest words stay visible
+     and older lines scroll off the top. */
+  .row { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
+         height: calc(var(--fs) * 1.3 * 2); line-height: 1.3; font-size: var(--fs); font-weight: 600;
+         overflow-wrap: anywhere; }
+  #src { color: var(--src); }
+  #tr  { color: var(--tr); }
+  #src.partial { opacity: .75; }
+  #ctl { position: fixed; right: 8px; top: 6px; display: flex; align-items: center; gap: 6px;
+         opacity: .25; transition: opacity .2s; font-size: 14px; color: var(--dim); user-select: none; }
+  #ctl:hover { opacity: 1; }
+  #ctl button { background: #222; color: #ddd; border: 1px solid #444; border-radius: 4px; width: 28px; height: 24px;
+                cursor: pointer; font-size: 13px; padding: 0; }
+  #ctl button:hover { background: #333; }
+  #dot { width: 12px; height: 12px; border-radius: 50%; background: #c33; display: inline-block; }
+  #dot.ok { background: #2ecc71; } #dot.warn { background: #f5a623; } #dot.bad { background: #e5484d; }
+  #stat { max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <div id="src" class="row"><span id="srctext"></span></div>
+  <div id="tr" class="row"><span id="trtext"></span></div>
+</div>
+<div id="ctl">
+  <span id="stat"></span>
+  <button id="smaller" title="Smaller text (-)">A−</button>
+  <button id="bigger" title="Larger text (+)">A+</button>
+  <span id="dot" title="connecting..."></span>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const srcEl = $("src"), srcText = $("srctext"), trText = $("trtext");
+  const dot = $("dot"), stat = $("stat");
+
+  // ---- font size (persisted; localStorage may be unavailable, so always wrapped) ----
+  let fs = 40;
+  try { fs = parseInt(localStorage.getItem("fs") || "40", 10) || 40; } catch (e) {}
+  function setFs(v) {
+    fs = Math.max(16, Math.min(120, v));
+    document.documentElement.style.setProperty("--fs", fs + "px");
+    try { localStorage.setItem("fs", String(fs)); } catch (e) {}
+  }
+  setFs(fs);
+  $("bigger").onclick = () => setFs(fs + 4);
+  $("smaller").onclick = () => setFs(fs - 4);
+  addEventListener("keydown", e => {
+    if (e.key === "+" || e.key === "=") setFs(fs + 4);
+    if (e.key === "-" || e.key === "_") setFs(fs - 4);
+  });
+
+  // ---- state ----
+  let translations = [];        // recent translated sentences (newest last)
+  let status = {};              // component -> {state, detail}
+  let wsUp = false;
+
+  function renderTr() { trText.textContent = translations.join(" "); }
+  function setSrc(text, partial) { srcText.textContent = text; srcEl.classList.toggle("partial", partial); }
+
+  function renderStatus() {
+    let cls = "ok", msg = "";
+    const worst = (c, m) => { if (c === "bad" || (c === "warn" && cls === "ok")) { cls = c; } if (!msg || c === "bad") msg = m; };
+    if (!wsUp) { cls = "bad"; msg = "page disconnected from server - retrying"; }
+    else {
+      for (const [comp, s] of Object.entries(status)) {
+        const d = comp + ": " + s.state + (s.detail ? " (" + s.detail + ")" : "");
+        if (["fatal", "error", "mic_lost"].includes(s.state)) worst("bad", d);
+        else if (["connecting", "reconnecting", "mic_silent", "audio_warning", "audio_skipped"].includes(s.state)) worst("warn", d);
+      }
+    }
+    dot.className = cls;
+    dot.title = msg || "all connected";
+    stat.textContent = cls === "ok" ? "" : msg;
+  }
+
+  function handle(ev) {
+    switch (ev.type) {
+      case "snapshot":
+        translations = ev.translations || []; status = ev.status || {};
+        setSrc(ev.partial || "", false); renderTr(); break;
+      case "partial": setSrc(ev.text, true); break;
+      case "final": setSrc(ev.text, false); break;
+      case "translation":
+        translations.push(ev.text); translations = translations.slice(-3); renderTr(); break;
+      case "status": status[ev.component] = { state: ev.state, detail: ev.detail }; break;
+    }
+    renderStatus();
+  }
+
+  // ---- websocket with automatic reconnect ----
+  let delay = 500;
+  function connect() {
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    ws.onopen = () => { wsUp = true; delay = 500; renderStatus(); };
+    ws.onmessage = m => { try { handle(JSON.parse(m.data)); } catch (e) { console.error(e); } };
+    ws.onclose = () => {
+      wsUp = false; renderStatus();
+      setTimeout(connect, delay); delay = Math.min(delay * 2, 5000);
+    };
+    ws.onerror = () => ws.close();
+  }
+  renderStatus();
+  connect();
+})();
+</script>
+</body>
+</html>
